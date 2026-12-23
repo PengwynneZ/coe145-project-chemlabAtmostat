@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CHEMLab Atmostat Secure Portal</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://use.fontawesome.com/releases/v5.7.2/css/all.css">
+  
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    html { font-family: Arial, sans-serif; text-align: center; }
+    body { margin: 0; background-color: #f4f6f9; transition: background-color 0.5s; }
+    
+    /* Navigation */
+    .topnav { overflow: hidden; background-color: #4B1D3F; color: white; font-size: 1.5rem; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; transition: background-color 0.5s; }
+    .topnav h3 { margin: 0; }
+    #logout-btn { background-color: #fff; color: #4B1D3F; border: none; padding: 8px 15px; font-weight: bold; border-radius: 4px; cursor: pointer; display: none; }
+    #logout-btn:hover { background-color: #ddd; }
+
+    /* Layout Sections */
+    .content { padding: 20px; }
+    .hidden { display: none !important; }
+
+    /* Login Form Styles */
+    .login-container { max-width: 400px; margin: 50px auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 2px 2px 12px 1px rgba(140,140,140,.2); }
+    .login-container input { width: 90%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 4px; }
+    .login-container button { width: 95%; background-color: #4B1D3F; color: white; border: none; padding: 12px; font-size: 1.1rem; border-radius: 4px; cursor: pointer; margin-top: 10px; }
+    .login-container button:hover { background-color: #3a1631; }
+    #login-error { color: #d62246; font-weight: bold; margin-top: 10px; display: block; }
+
+    /* Dashboard Styles */
+    .card { background-color: white; box-shadow: 2px 2px 12px 1px rgba(140,140,140,.5); padding: 15px; border-radius: 8px; transition: all 0.5s; }
+    .cards { max-width: 700px; margin: 0 auto; display: grid; grid-gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .reading { font-size: 2.8rem; font-weight: bold; }
+    .user-tag { font-size: 0.9rem; color: #555; margin-top: 5px; font-style: italic; }
+    
+    .card.temperature { color: #0e7c7b; }
+    .card.humidity { color: #17bebb; }
+    .card.pressure { color: #3fca6b; }
+    .card.gas { color: #d62246; }
+    
+    /* Table Styles */
+    .table-container { max-width: 700px; margin: 30px auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 2px 2px 12px 1px rgba(140,140,140,.3); text-align: left; }
+    .table-container h3 { margin-top: 0; color: #4B1D3F; border-bottom: 2px solid #4B1D3F; padding-bottom: 5px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9rem; }
+    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }
+    th { background-color: #4B1D3F; color: white; }
+    tr:hover { background-color: #f1f1f1; }
+
+    .alert-banner { background-color: #d62246; color: white; padding: 15px; font-size: 1.4rem; font-weight: bold; display: none; animation: blinker 1.2s linear infinite; }
+    .topnav.hazard-bg { background-color: #721c24 !important; }
+    .card.gas.hazard-card { background-color: #f8d7da !important; color: #721c24 !important; border: 2px solid #721c24; animation: flash-card 1.5s infinite; }
+    
+    @keyframes blinker { 50% { opacity: 0.4; } }
+    @keyframes flash-card { 50% { border-color: transparent; box-shadow: 0 0 20px #d62246; } }
+  </style>
+</head>
+<body>
+
+  <div id="main-nav" class="topnav">
+    <h3><i class="fas fa-shield-alt"></i> CHEMLab Atmostat Secure Portal</h3>
+    <button id="logout-btn" onclick="handleLogout()">Logout</button>
+  </div>
+
+  <div id="safety-alert" class="alert-banner">
+    <i class="fas fa-exclamation-triangle"></i> ALERT: UNHEALTHY/EVAPORATED CHEMICAL VAPOR LEVELS DETECTED
+  </div>
+
+  <div id="login-view" class="content">
+    <div class="login-container">
+      <h2>Authorized Personnel Only</h2>
+      <p>Please log in to view real-time telemetry.</p>
+      <input type="email" id="email" placeholder="Email Address" required>
+      <input type="password" id="password" placeholder="Password" required>
+      <button onclick="handleLogin()">Access Dashboard</button>
+      <span id="login-error"></span>
+    </div>
+  </div>
+
+  <div id="dashboard-view" class="content hidden">
+    <div class="cards">
+      <div class="card temperature">
+        <h4><i class="fas fa-thermometer-half"></i> TEMPERATURE</h4>
+        <p><span class="reading"><span id="temp">--</span> &deg;C</span></p>
+      </div>
+      <div class="card humidity">
+        <h4><i class="fas fa-tint"></i> HUMIDITY</h4>
+        <p><span class="reading"><span id="hum">--</span> &percnt;</span></p>
+      </div>
+      <div class="card pressure">
+        <h4><i class="fas fa-angle-double-down"></i> PRESSURE</h4>
+        <p><span class="reading"><span id="pres">--</span> hPa</span></p>
+      </div>
+      <div id="gas-card" class="card gas">
+        <h4><i class="fas fa-wind"></i> GAS RESISTANCE</h4>
+        <p><span class="reading"><span id="gas">--</span> K&ohm;</span></p>
+        <div id="current-observer" class="user-tag">Observer: None</div>
+      </div>
+    </div>
+
+    <div class="table-container">
+      <h3><i class="fas fa-history"></i> User Session Audit Log</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>User Email</th>
+            <th>Login Time</th>
+            <th>Logout Time</th>
+          </tr>
+        </thead>
+        <tbody id="audit-log-rows">
+          <tr><td colspan="3">Loading records...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    // --- CONFIGURATION ---
+    const supabaseUrl = 'https://qrtngyuyykjiaxaqylrt.supabase.co';
+    const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFydG5neXV5eWtqaWF4YXF5bHJ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyODU0NjksImV4cCI6MjA5NTg2MTQ2OX0.0nBPN1wmIxI3vtc_r10NwM2orcYVI-LPTKmNuNhxpCs'; 
+    const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+    let activeSessionId = null;
+    let realtimeChannel = null;
+
+    // --- AUTHENTICATION LOGIC ---
+    async function handleLogin() {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      const errorMsg = document.getElementById("login-error");
+      
+      errorMsg.innerText = "Authenticating...";
+
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+
+      if (error) {
+        errorMsg.innerText = "Error: " + error.message;
+      } else {
+        errorMsg.innerText = "";
+        
+        // Record login event in user_sessions table
+        const { data: sessionRecord, error: sessionErr } = await supabaseClient
+          .from('user_sessions')
+          .insert([{ user_id: data.user.id, email: data.user.email }])
+          .select();
+
+        if (sessionRecord && sessionRecord.length > 0) {
+          activeSessionId = sessionRecord[0].id;
+          localStorage.setItem("activeSessionId", activeSessionId);
+        }
+
+        showDashboard();
+      }
+    }
+
+    async function handleLogout() {
+      const currentSessionId = activeSessionId || localStorage.getItem("activeSessionId");
+      
+      if (currentSessionId) {
+        // Record logout timestamp before cutting the session
+        await supabaseClient
+          .from('user_sessions')
+          .update({ logout_time: new Date().toISOString() })
+          .eq('id', currentSessionId);
+      }
+
+      localStorage.removeItem("activeSessionId");
+      activeSessionId = null;
+
+      await supabaseClient.auth.signOut();
+      showLogin();
+    }
+
+    // --- VIEW CONTROLLERS ---
+    function showDashboard() {
+      document.getElementById("login-view").classList.add("hidden");
+      document.getElementById("dashboard-view").classList.remove("hidden");
+      document.getElementById("logout-btn").style.display = "block";
+      startDashboard();
+      fetchAuditLogs();
+    }
+
+    function showLogin() {
+      document.getElementById("dashboard-view").classList.add("hidden");
+      document.getElementById("login-view").classList.remove("hidden");
+      document.getElementById("logout-btn").style.display = "none";
+      if (realtimeChannel) supabaseClient.removeChannel(realtimeChannel);
+    }
+
+    // Session recovery on browser reload
+    supabaseClient.auth.getSession().then(({ data: { session } }) => {
+      if (session) {
+        activeSessionId = localStorage.getItem("activeSessionId");
+        showDashboard();
+      } else {
+        showLogin();
+      }
+    });
+
+    // --- AUDIT LOG GENERATOR ---
+    async function fetchAuditLogs() {
+      const { data, error } = await supabaseClient
+        .from('user_sessions')
+        .select('*')
+        .order('login_time', { ascending: false })
+        .limit(10);
+
+      if (data) {
+        const tbody = document.getElementById("audit-log-rows");
+        tbody.innerHTML = "";
+        data.forEach(row => {
+          const login = new Date(row.login_time).toLocaleString();
+          const logout = row.logout_time ? new Date(row.logout_time).toLocaleString() : "Active Session";
+          tbody.innerHTML += `<tr><td>${row.email}</td><td>${login}</td><td>${logout}</td></tr>`;
+        });
+      }
+    }
+
+    // --- TELEMETRY RENDER LOGIC ---
+    const updateUI = (data, userEmail) => {
+      document.getElementById("temp").innerText = data.temperature.toFixed(2);
+      document.getElementById("hum").innerText = data.humidity.toFixed(2);
+      document.getElementById("pres").innerText = data.pressure.toFixed(2);
+      document.getElementById("gas").innerText = data.gas_resistance.toFixed(2);
+      document.getElementById("current-observer").innerText = "Observer: " + (userEmail || "System Loop");
+
+      const banner = document.getElementById("safety-alert");
+      const nav = document.getElementById("main-nav");
+      const gasCard = document.getElementById("gas-card");
+      
+      if (parseFloat(data.gas_resistance) < 5.00) {
+        banner.style.display = "block";
+        nav.classList.add("hazard-bg");
+        gasCard.classList.add("hazard-card");
+      } else {
+        banner.style.display = "none";
+        nav.classList.remove("hazard-bg");
+        gasCard.classList.remove("hazard-card");
+      }
+    };
+
+    async function startDashboard() {
+      // 1. Fetch the latest reading from our custom SQL database relational view
+      const { data, error } = await supabaseClient
+        .from('sensor_logs_with_users')
+        .select('*')
+        .order('log_time', { ascending: false })
+        .limit(1);
+        
+      if (data && data.length > 0) {
+        const row = data[0];
+        updateUI({
+          temperature: row.temperature,
+          humidity: row.humidity,
+          pressure: row.pressure,
+          gas_resistance: row.gas_resistance
+        }, row.logged_in_user);
+      }
+
+      // 2. Realtime listener for incoming ESP32 payloads
+      realtimeChannel = supabaseClient
+        .channel('public:sensor_logs')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sensor_logs' }, async (payload) => {
+          
+          // Re-query the row from our relational View to find out who is logged in right now
+          const { data: viewData } = await supabaseClient
+            .from('sensor_logs_with_users')
+            .select('logged_in_user')
+            .eq('log_id', payload.new.id);
+
+          const observer = (viewData && viewData.length > 0) ? viewData[0].logged_in_user : "Unmonitored";
+          updateUI(payload.new, observer);
+        })
+        .subscribe();
+    }
+  </script>
+</body>
+</html>
